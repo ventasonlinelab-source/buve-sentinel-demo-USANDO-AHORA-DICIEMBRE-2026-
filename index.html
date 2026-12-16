@@ -1499,24 +1499,55 @@
       debugLeadId();
     }
 
+    function mostrarRutaASelector() {
+      document.querySelector("main").innerHTML = `
+        <section class="setter-final" aria-live="polite">
+          <div class="setter-card">
+            <div class="setter-step">RUTA A · PASO 3 DE 3</div>
+            <h2>Elige cómo quieres avanzar.</h2>
+            <p class="setter-intro">Tu perfil encaja con el siguiente paso. Puedes hablar con el equipo ahora o reservar una llamada en el horario que prefieras.</p>
+            <div class="setter-actions">
+              <button class="submit-btn" id="routeANowBtn" type="button">ESTOY DISPONIBLE AHORA</button>
+              <button class="setter-secondary-btn" id="routeAScheduleBtn" type="button">NO ESTOY DISPONIBLE AHORA · QUIERO AGENDAR UNA LLAMADA</button>
+            </div>
+            <p class="setter-subtle">Si eliges disponibilidad inmediata, el setter recibirá la solicitud y te llamará en los próximos minutos.</p>
+          </div>
+        </section>
+      `;
+      document.querySelector("#routeANowBtn").addEventListener("click", () => {
+        DEMO_STATE.ruta = "llamar_ahora";
+        mostrarLlamarAhora();
+      });
+      document.querySelector("#routeAScheduleBtn").addEventListener("click", async () => {
+        const button = document.querySelector("#routeAScheduleBtn");
+        button.disabled = true;
+        button.textContent = "CARGANDO HORARIOS…";
+        try {
+          const respuesta = await apiPost(CONFIG.webhookSetter, {
+            action: "consultar_slots",
+            lead_id: DEMO_STATE.lead_id,
+            ruta: "calendario",
+            contract_version: CONFIG.schemaVersion
+          });
+          DEMO_STATE.ruta = "calendario";
+          DEMO_STATE.slots = Array.isArray(respuesta.slots) ? respuesta.slots : [];
+          if (!DEMO_STATE.slots.length) throw new Error("No hay horarios disponibles en este momento.");
+          mostrarCalendario();
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = "NO ESTOY DISPONIBLE AHORA · QUIERO AGENDAR UNA LLAMADA";
+          alert(error.message || "No hemos podido cargar la agenda.");
+        }
+      });
+      debugLeadId();
+    }
+
     async function mostrarParte3Live() {
       if (DEMO_STATE.ruta === "no_cualifica") {
         mostrarNoCualifica();
         return;
       }
-      if (DEMO_STATE.ruta === "llamar_ahora") {
-        mostrarLlamarAhora();
-        return;
-      }
-      const respuesta = await apiPost(CONFIG.webhookSetter, {
-        action: "consultar_slots",
-        lead_id: DEMO_STATE.lead_id,
-        ruta: DEMO_STATE.ruta,
-        contract_version: CONFIG.schemaVersion
-      });
-      DEMO_STATE.slots = Array.isArray(respuesta.slots) ? respuesta.slots : [];
-      if (!DEMO_STATE.slots.length) throw new Error("No hay horarios disponibles en este momento.");
-      mostrarCalendario();
+      mostrarRutaASelector();
     }
 
     function debugLeadId() {
