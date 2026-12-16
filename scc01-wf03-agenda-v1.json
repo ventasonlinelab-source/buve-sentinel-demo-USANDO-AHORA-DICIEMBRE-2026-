@@ -1,0 +1,162 @@
+{
+  "name": "SCC-01 · WF-03 · Ruta A → Agenda inteligente v1",
+  "nodes": [
+    {
+      "id": "wf03-entry-v1",
+      "name": "Entrada Ruta A",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "scc01-route-a-agenda-v1",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "scc01/agenda",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "wf03-validation-v1",
+      "name": "Validar acción y lead_id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $json.body ?? $json;\nconst id = typeof input.lead_id === 'string' ? input.lead_id.trim() : '';\nconst action = typeof input.action === 'string' ? input.action.trim() : '';\nconst validId = /^[A-Za-z0-9_-]{1,128}$/.test(id);\nconst validAction = ['llamar_ahora','consultar_slots','reservar_slot'].includes(action);\nreturn [{json:{lead_id:id,action,valid:validId&&validAction,where:validId&&validAction?'(lead_id,eq,'+id+')':'(lead_id,eq,WF03_INVALID_REQUEST_SENTINEL)'}}];"
+      }
+    },
+    {
+      "id": "wf03-lookup-v1",
+      "name": "Consultar lead · NocoDB nativo",
+      "type": "n8n-nodes-base.nocoDb",
+      "typeVersion": 3,
+      "position": [
+        520,
+        0
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "workspaceId": "wn6h9yxv",
+        "projectId": "pn1l94scmlrg53h",
+        "table": "muzt8lftxtfs1o3",
+        "returnAll": false,
+        "limit": 2,
+        "options": {
+          "where": "={{$json.where}}"
+        },
+        "downloadAttachments": false
+      },
+      "credentials": {
+        "nocoDbApiToken": {
+          "name": "NocoDB Token account"
+        }
+      }
+    },
+    {
+      "id": "wf03-decision-v1",
+      "name": "Elegibilidad y puerta de agenda",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const req = $('Validar acción y lead_id').first().json;\nconst rows = $input.all().map(i=>i.json);\nfunction reply(status,code){return [{json:{http_status:status,ok:false,code,lead_id:req.lead_id,action:req.action,slots:[],booking_created:false,setter_notified:false}}];}\nif(!req.valid)return reply(400,'INVALID_REQUEST');\nif(rows.some(r=>r.error))return reply(503,'LEAD_LOOKUP_UNAVAILABLE');\nconst matches=rows.filter(r=>r.lead_id===req.lead_id);\nif(matches.length!==1)return reply(matches.length?409:404,matches.length?'DUPLICATE_LEAD':'LEAD_NOT_FOUND');\nconst lead=matches[0];\nif(lead.route_abc!=='A'||lead.current_status!=='qualified_A')return reply(403,'LEAD_NOT_ELIGIBLE');\n// Fail closed until live availability, atomic booking and setter queue are connected.\nreturn reply(503,req.action==='llamar_ahora'?'SETTER_QUEUE_NOT_CONNECTED':'LIVE_CALENDAR_NOT_CONNECTED');"
+      }
+    },
+    {
+      "id": "wf03-response-v1",
+      "name": "Respuesta API agenda",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {
+          "responseCode": "={{$json.http_status}}"
+        }
+      }
+    },
+    {
+      "id": "wf03-note-v1",
+      "name": "Alcance seguro de beta",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        220
+      ],
+      "parameters": {
+        "width": 720,
+        "height": 230,
+        "content": "## WF-03 nuevo | borrador técnico\n- Entrada independiente POST /scc01/agenda.\n- Validación y lectura NocoDB de leads A.\n- **No publicar ni enlazar landing** hasta validar disponibilidad real, cola setter, reserva atómica sin duplicados, registro de citas y eventos.\n- El flujo responde 503 a acciones elegibles mientras no exista agenda/cola operativa; no simula reservas ni notificaciones.\n- No usa WF3 legado ni modifica WF-02."
+      }
+    }
+  ],
+  "connections": {
+    "Entrada Ruta A": {
+      "main": [
+        [
+          {
+            "node": "Validar acción y lead_id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar acción y lead_id": {
+      "main": [
+        [
+          {
+            "node": "Consultar lead · NocoDB nativo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar lead · NocoDB nativo": {
+      "main": [
+        [
+          {
+            "node": "Elegibilidad y puerta de agenda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Elegibilidad y puerta de agenda": {
+      "main": [
+        [
+          {
+            "node": "Respuesta API agenda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {},
+  "tags": []
+}
