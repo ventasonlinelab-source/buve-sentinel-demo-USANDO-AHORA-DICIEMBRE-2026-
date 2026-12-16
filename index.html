@@ -1112,6 +1112,12 @@
 
     function getOrCreateLeadId() {
       const key = "buve_lead_id";
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get("lead_id");
+      if (fromUrl) {
+        sessionStorage.setItem(key, fromUrl);
+        return fromUrl;
+      }
       const existing = sessionStorage.getItem(key);
       if (existing) return existing;
       const created = uuid();
@@ -1140,6 +1146,25 @@
       score: 0,
       prioridad: "normal",
       clasificacion_servidor: null
+    };
+
+    // El ID acompaña al lead en la URL para conservar trazabilidad entre rutas,
+    // agenda y futuros enlaces de WhatsApp.
+    (function persistLeadIdInUrl() {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("lead_id") !== DEMO_STATE.lead_id) {
+        url.searchParams.set("lead_id", DEMO_STATE.lead_id);
+        window.history.replaceState({}, "", url.toString());
+      }
+    })();
+
+    window.BUVE_TRACKING = {
+      lead_id: DEMO_STATE.lead_id,
+      buildTrackedUrl: (target) => {
+        const url = new URL(target, window.location.origin);
+        url.searchParams.set("lead_id", DEMO_STATE.lead_id);
+        return url.toString();
+      }
     };
 
     function initVideo() {
