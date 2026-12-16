@@ -1,0 +1,590 @@
+{
+  "name": "SCC-01 · WF-03 · Ruta A → Agenda inteligente v1",
+  "nodes": [
+    {
+      "id": "wf03-entry-v1",
+      "name": "Entrada Ruta A",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "scc01-route-a-agenda-v1",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "scc01/agenda",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "wf03-validation-v1",
+      "name": "Validar acción y lead_id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $json.body ?? $json;\nconst id = typeof input.lead_id==='string'?input.lead_id.trim():'';\nconst action=input.action==='reservar'?'reservar_slot':String(input.action??'');\nconst slot=String(input.fecha_hora??input.slot??'');\nconst valid=/^[A-Za-z0-9_-]{1,128}$/.test(id)&&['llamar_ahora','consultar_slots','reservar_slot'].includes(action);\nreturn [{json:{lead_id:id,action,slot,valid,where:valid?'(lead_id,eq,'+id+')':'(lead_id,eq,WF03_INVALID_REQUEST_SENTINEL)'}}];"
+      }
+    },
+    {
+      "id": "wf03-lookup-v1",
+      "name": "Consultar lead · NocoDB nativo",
+      "type": "n8n-nodes-base.nocoDb",
+      "typeVersion": 3,
+      "position": [
+        520,
+        0
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "workspaceId": "wn6h9yxv",
+        "projectId": "pn1l94scmlrg53h",
+        "table": "muzt8lftxtfs1o3",
+        "returnAll": false,
+        "limit": 2,
+        "options": {
+          "where": "={{$json.where}}"
+        },
+        "downloadAttachments": false
+      },
+      "credentials": {
+        "nocoDbApiToken": {
+          "name": "NocoDB Token account"
+        }
+      }
+    },
+    {
+      "id": "wf03-profile-v11",
+      "name": "Validar elegibilidad QA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const req=$('Validar acción y lead_id').first().json;\nconst rows=$input.all().map(i=>i.json);const matches=rows.filter(r=>r.lead_id===req.lead_id);\nlet status=200,reason='ELIGIBLE';\nif(!req.valid){status=400;reason='INVALID_REQUEST'}\nelse if(rows.some(r=>r.error)){status=503;reason='LEAD_LOOKUP_UNAVAILABLE'}\nelse if(matches.length!==1){status=matches.length?409:404;reason=matches.length?'DUPLICATE_LEAD':'LEAD_NOT_FOUND'}\nelse if(matches[0].route_abc!=='A'||matches[0].current_status!=='qualified_A'){status=403;reason='LEAD_NOT_ELIGIBLE'}\nelse if(req.lead_id!=='SCC-1797401706473-0EH2ZW'){status=403;reason='QA_LEAD_ONLY'}\nreturn [{json:{...req,status,reason}}];"
+      }
+    },
+    {
+      "id": "wf03-team-v11",
+      "name": "Consultar equipo técnico QA",
+      "type": "n8n-nodes-base.nocoDb",
+      "typeVersion": 3,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "workspaceId": "wn6h9yxv",
+        "projectId": "pn1l94scmlrg53h",
+        "table": "megl0oyutrbrv1r",
+        "returnAll": true,
+        "options": {
+          "where": "(role,eq,setter)"
+        },
+        "downloadAttachments": false
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "nocoDbApiToken": {
+          "name": "NocoDB Token account"
+        }
+      }
+    },
+    {
+      "id": "wf03-teamagg-v11",
+      "name": "Validar SETTER-01",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const rows=$input.all().map(i=>i.json); const eligible=rows.filter(r=>r.member_id==='SETTER-01'&&r.role==='setter'&&r.active==='QA');return [{json:{team_ok:eligible.length===1&&!rows.some(r=>r.error)}}];"
+      }
+    },
+    {
+      "id": "wf03-appt-v11",
+      "name": "Leer citas del setter",
+      "type": "n8n-nodes-base.nocoDb",
+      "typeVersion": 3,
+      "position": [
+        1560,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "getAll",
+        "workspaceId": "wn6h9yxv",
+        "projectId": "pn1l94scmlrg53h",
+        "table": "mfaf0exjulylam5",
+        "returnAll": true,
+        "options": {
+          "where": "(role,eq,setter)"
+        },
+        "downloadAttachments": false
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "nocoDbApiToken": {
+          "name": "NocoDB Token account"
+        }
+      }
+    },
+    {
+      "id": "wf03-agenda-v11",
+      "name": "Calcular slots y acción QA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const req=$('Validar elegibilidad QA').first().json;\nconst team=$('Validar SETTER-01').first().json;\nconst rows=$input.all().map(i=>i.json);\nconst base={qa:true,lead_id:req.lead_id,action:req.action,setter_id:'SETTER-01',timezone:'Europe/Madrid',booking_created:false,setter_notified:false,slots:[],write_type:'none'};\nconst reply=(http_status,code,extra={})=>[{json:{...base,http_status,ok:http_status<400,code,...extra}}];\nif(req.status!==200)return reply(req.status,req.reason);\nif(!team.team_ok)return reply(503,'QA_SETTER_NOT_CONFIGURED');\nif(rows.some(r=>r.error))return reply(503,'APPOINTMENTS_LOOKUP_UNAVAILABLE');\nconst active=rows.filter(r=>r.scheduled_at&&!['cancelled','canceled','cancelada','qa_cancelled'].includes(String(r.status??'').toLowerCase()));\nconst busy=active.map(r=>Date.parse(r.scheduled_at));\nif(busy.some(n=>!Number.isFinite(n)))return reply(503,'INVALID_STORED_SLOT');\nconst now=$now.setZone('Europe/Madrid');\nconst earliest=now.plus({hours:24}),latest=now.plus({days:7});\nconst slots=[];\nfor(let d=0;d<=7;d++){\n const day=now.startOf('day').plus({days:d});if(day.weekday>5)continue;\n const open=day.set({hour:9,minute:0}),close=day.set({hour:17,minute:0});\n for(let start=open;start.plus({minutes:45})<=close;start=start.plus({minutes:45})){\n if(start<earliest||start>latest)continue;\n const ms=start.toMillis(); if(busy.some(b=>ms<b+2700000&&b<ms+2700000))continue;\n slots.push(start.toUTC().toISO({suppressMilliseconds:true}));\n }\n}\nif(req.action==='consultar_slots')return reply(200,'QA_SLOTS',{slots});\nif(req.action==='llamar_ahora')return reply(200,'QA_QUEUE_REQUEST',{write_type:'event',event_id:'WF03-QA-CALL-'+req.lead_id,event_type:'qa_setter_immediate_requested',payload:JSON.stringify({qa:true,setter_id:'SETTER-01',lead_id:req.lead_id})});\nconst requested=Date.parse(req.slot);if(!Number.isFinite(requested))return reply(400,'INVALID_SLOT');\nconst canonical=new Date(requested).toISOString().replace('.000Z','Z');\nconst apId='WF03-QA-BOOK-'+req.lead_id+'-'+requested;\nconst existing=active.find(r=>r.appointment_id===apId&&r.lead_id===req.lead_id&&r.status==='QA_RESERVED');\nif(existing)return reply(200,'QA_BOOKING_ALREADY_EXISTS',{write_type:'event',appointment_id:apId,scheduled_at:canonical,event_id:'WF03-QA-EVENT-'+apId,event_type:'qa_setter_slot_reserved',payload:JSON.stringify({qa:true,appointment_id:apId,scheduled_at:canonical,setter_id:'SETTER-01'})});\nif(!slots.includes(canonical))return reply(409,'SLOT_NOT_AVAILABLE');\nreturn reply(200,'QA_BOOKING_REQUEST',{write_type:'booking',appointment_id:apId,scheduled_at:canonical,event_id:'WF03-QA-EVENT-'+apId,event_type:'qa_setter_slot_reserved',payload:JSON.stringify({qa:true,appointment_id:apId,scheduled_at:canonical,setter_id:'SETTER-01'})});"
+      }
+    },
+    {
+      "id": "wf03-ifbooking-v11",
+      "name": "¿Registrar reserva QA?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "wf03-ifbooking-v11-condition",
+              "leftValue": "={{$json.write_type}}",
+              "rightValue": "booking",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "wf03-book-v11",
+      "name": "Registrar cita QA",
+      "type": "n8n-nodes-base.nocoDb",
+      "typeVersion": 3,
+      "position": [
+        2340,
+        -140
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "workspaceId": "wn6h9yxv",
+        "projectId": "pn1l94scmlrg53h",
+        "table": "mfaf0exjulylam5",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldName": "title",
+              "fieldValue": "={{$json.appointment_id}}"
+            },
+            {
+              "fieldName": "appointment_id",
+              "fieldValue": "={{$json.appointment_id}}"
+            },
+            {
+              "fieldName": "lead_id",
+              "fieldValue": "={{$json.lead_id}}"
+            },
+            {
+              "fieldName": "role",
+              "fieldValue": "setter"
+            },
+            {
+              "fieldName": "scheduled_at",
+              "fieldValue": "={{$json.scheduled_at}}"
+            },
+            {
+              "fieldName": "status",
+              "fieldValue": "QA_RESERVED"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "nocoDbApiToken": {
+          "name": "NocoDB Token account"
+        }
+      }
+    },
+    {
+      "id": "wf03-bookresult-v11",
+      "name": "Constatar inserción cita",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        -140
+      ],
+      "parameters": {
+        "jsCode": "const q=$('Calcular slots y acción QA').first().json;const r=$input.first().json;if(r.error||!r.Id&&!r.id)return [{json:{...q,write_type:'none',ok:false,http_status:409,code:'QA_BOOKING_WRITE_FAILED'}}];return [{json:{...q,write_type:'event',booking_created:true,booking_record_id:r.Id??r.id}}];"
+      }
+    },
+    {
+      "id": "wf03-ifevent-v11",
+      "name": "¿Registrar evento QA?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2860,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "wf03-ifevent-v11-condition",
+              "leftValue": "={{$json.write_type}}",
+              "rightValue": "event",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "wf03-eventwrite-v11",
+      "name": "Persistir evento QA",
+      "type": "n8n-nodes-base.nocoDb",
+      "typeVersion": 3,
+      "position": [
+        3120,
+        -140
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "workspaceId": "wn6h9yxv",
+        "projectId": "pn1l94scmlrg53h",
+        "table": "mh5jbsps1f9kdxi",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldName": "title",
+              "fieldValue": "={{$json.event_id}}"
+            },
+            {
+              "fieldName": "event_id",
+              "fieldValue": "={{$json.event_id}}"
+            },
+            {
+              "fieldName": "lead_id",
+              "fieldValue": "={{$json.lead_id}}"
+            },
+            {
+              "fieldName": "event_type",
+              "fieldValue": "={{$json.event_type}}"
+            },
+            {
+              "fieldName": "occurred_at",
+              "fieldValue": "={{$now.toUTC().toISO()}}"
+            },
+            {
+              "fieldName": "payload",
+              "fieldValue": "={{$json.payload}}"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "nocoDbApiToken": {
+          "name": "NocoDB Token account"
+        }
+      }
+    },
+    {
+      "id": "wf03-eventresult-v11",
+      "name": "Constatar evento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3380,
+        -140
+      ],
+      "parameters": {
+        "jsCode": "const q=$('¿Registrar evento QA?').item.json;const r=$input.first().json;if(r.error||!r.Id&&!r.id)return [{json:{...q,ok:false,http_status:409,code:'QA_EVENT_WRITE_FAILED_OR_DUPLICATE'}}];return [{json:{...q,ok:true,http_status:201,code:q.action==='llamar_ahora'?'QA_QUEUE_RECORDED':'QA_BOOKING_RECORDED',event_record_id:r.Id??r.id}}];"
+      }
+    },
+    {
+      "id": "wf03-sanitize-v11",
+      "name": "Respuesta segura beta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3640,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(i=>{const q=i.json;return {json:{qa:true,ok:q.ok,http_status:q.http_status,code:q.code,lead_id:q.lead_id,action:q.action,timezone:q.timezone,setter_id:q.setter_id,slots:q.slots??[],appointment_id:q.appointment_id??null,scheduled_at:q.scheduled_at??null,booking_created:q.booking_created??false,booking_record_id:q.booking_record_id??null,event_record_id:q.event_record_id??null,setter_notified:false}}});"
+      }
+    },
+    {
+      "id": "wf03-response-v1",
+      "name": "Respuesta API agenda",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3900,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {
+          "responseCode": "={{$json.http_status}}"
+        }
+      }
+    },
+    {
+      "id": "wf03-note-v1",
+      "name": "Alcance seguro de beta",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        220
+      ],
+      "parameters": {
+        "width": 720,
+        "height": 230,
+        "content": "## QA v1.1 · SETTER-01 técnico\nR08/R12/R17: L–V 09–17, 45 min (30+15), mínimo 24h / 7 días; Europe/Madrid supuesto provisional sólo QA. Sólo lead sintético autorizado. Consulta NocoDB real, cita y evento etiquetados QA; no notificaciones ni reserva comercial. No publicar. Índices únicos QA protegen contra duplicación de slot/reserva/evento."
+      }
+    }
+  ],
+  "connections": {
+    "Entrada Ruta A": {
+      "main": [
+        [
+          {
+            "node": "Validar acción y lead_id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar acción y lead_id": {
+      "main": [
+        [
+          {
+            "node": "Consultar lead · NocoDB nativo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar lead · NocoDB nativo": {
+      "main": [
+        [
+          {
+            "node": "Validar elegibilidad QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar elegibilidad QA": {
+      "main": [
+        [
+          {
+            "node": "Consultar equipo técnico QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar equipo técnico QA": {
+      "main": [
+        [
+          {
+            "node": "Validar SETTER-01",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar SETTER-01": {
+      "main": [
+        [
+          {
+            "node": "Leer citas del setter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer citas del setter": {
+      "main": [
+        [
+          {
+            "node": "Calcular slots y acción QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular slots y acción QA": {
+      "main": [
+        [
+          {
+            "node": "¿Registrar reserva QA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Registrar reserva QA?": {
+      "main": [
+        [
+          {
+            "node": "Registrar cita QA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Registrar evento QA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar cita QA": {
+      "main": [
+        [
+          {
+            "node": "Constatar inserción cita",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Constatar inserción cita": {
+      "main": [
+        [
+          {
+            "node": "¿Registrar evento QA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Registrar evento QA?": {
+      "main": [
+        [
+          {
+            "node": "Persistir evento QA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respuesta segura beta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persistir evento QA": {
+      "main": [
+        [
+          {
+            "node": "Constatar evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Constatar evento": {
+      "main": [
+        [
+          {
+            "node": "Respuesta segura beta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respuesta segura beta": {
+      "main": [
+        [
+          {
+            "node": "Respuesta API agenda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {},
+  "tags": []
+}
