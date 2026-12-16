@@ -1631,7 +1631,13 @@
         DEMO_STATE.score = Number(respuestaF1.score || 0);
         DEMO_STATE.prioridad = respuestaF1.prioridad || "normal";
         DEMO_STATE.clasificacion_servidor = respuestaF1.clasificacion || null;
-        mostrarFormulario2();
+
+        // Desde el formulario inicial se salta directamente a la agenda.
+        // La Ruta A conserva el lead_id y ofrece llamada inmediata o calendario.
+        const rutaServidor = encontrarRuta(respuestaF1);
+        const capitalRutaA = ["250k_499k", "500k_999k", "1m_plus"].includes(payload.rango_capital);
+        DEMO_STATE.ruta = rutaServidor || (capitalRutaA ? "calendario" : "no_cualifica");
+        await mostrarParte3Live();
       } catch (error) {
         showError(error.message || "No hemos podido registrar tu solicitud.");
         submitBtn.disabled = false;
